@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>UNDERTALE Fan Game - vs Flower</title>
+    <style>
+        @font-face {
+            font-family: 'Determination';
+            src: url('https://fonts.cdnfonts.com/css/determination-mono') format('woff');
+        }
+
+        body {
+            background-color: #000;
+            color: #fff;
+            font-family: 'Courier New', Courier, monospace;
+            margin: 0;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            user-select: none;
+        }
+
+        /* 戦闘画面全体 */
+        #game-container {
+            width: 100vw;
+            max-width: 600px;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-around;
+            padding: 10px;
+            box-sizing: border-box;
+        }
+
+        /* 敵グラフィックエリア */
+        #enemy-area {
+            height: 30%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
+        #enemy-sprite {
+            height: 100%;
+            /* ユーザー指定の画像をここに適用 */
+            content: url('1000016001.jpg'); 
+            filter: drop-shadow(0 0 5px #fff);
+        }
+
+        /* メッセージ・バトルボックス */
+        #battle-box {
+            width: 90%;
+            height: 150px;
+            border: 4px solid #fff;
+            background: #000;
+            position: relative;
+            padding: 15px;
+            font-size: 18px;
+            line-height: 1.5;
+            overflow: hidden;
+        }
+
+        /* プレイヤー（ソウル） */
+        #soul {
+            width: 16px;
+            height: 16px;
+            background: red;
+            position: absolute;
+            display: none;
+            clip-path: polygon(50% 0%, 100% 30%, 100% 70%, 50% 100%, 0% 70%, 0% 30%);
+        }
+
+        /* ステータスバー */
+        #status-bar {
+            width: 90%;
+            font-size: 20px;
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        #hp-bar-bg {
+            width: 100px;
+            height: 20px;
+            background: red;
+        }
+
+        #hp-bar-fill {
+            width: 100%;
+            height: 100%;
+            background: yellow;
+        }
+
+        /* ボタンUI */
+        #ui-buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            width: 95%;
+        }
+
+        .btn {
+            border: 2px solid orange;
+            color: orange;
+            text-align: center;
+            padding: 10px;
+            font-size: 24px;
+            cursor: pointer;
+            text-transform: uppercase;
+        }
+
+        .btn:active {
+            background: rgba(255, 165, 0, 0.2);
+        }
+
+        /* 弾幕オブジェクト */
+        .knife {
+            position: absolute;
+            width: 30px;
+            height: 8px;
+            background: #fff;
+            border-radius: 2px;
+        }
+
+        .knife.red { background: red; box-shadow: 0 0 10px red; }
+
+        .blaster {
+            position: absolute;
+            background: #fff;
+            opacity: 0;
+        }
+
+        /* ゲームオーバー画面 */
+        #game-over {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: black;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+            color: #fff;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="enemy-area">
+        <div id="enemy-sprite"></div>
+    </div>
+
+    <div id="battle-box">
+        <div id="text-display">＊ Flower が あらわれた！</div>
+        <div id="soul"></div>
+        </div>
+
+    <div id="status-bar">
+        <span>FRISK  LV 19</span>
+        <div id="hp-text">HP 92/92</div>
+        <div id="hp-bar-bg"><div id="hp-bar-fill"></div></div>
+    </div>
+
+    <div id="ui-buttons">
+        <div class="btn" onclick="handleCommand('FIGHT')">FIGHT</div>
+        <div class="btn" onclick="handleCommand('ACT')">ACT</div>
+        <div class="btn" onclick="handleCommand('ITEM')">ITEM</div>
+        <div class="btn" onclick="handleCommand('MERCY')">MERCY</div>
+    </div>
+</div>
+
+<div id="game-over">
+    <h1 style="color:red; font-size: 50px;">GAME OVER</h1>
+    <p>あきらめてはいけない...</p>
+    <button onclick="location.reload()" style="background:none; color:white; border:1px solid white; padding:10px;">Retry</button>
+</div>
+
+<script>
+    const textDisplay = document.getElementById('text-display');
+    const soul = document.getElementById('soul');
+    const battleBox = document.getElementById('battle-box');
+    const hpFill = document.getElementById('hp-bar-fill');
+    const hpText = document.getElementById('hp-text');
+
+    let gameState = 'MENU'; // MENU, DIALOG, DEFEND
+    let turn = 1;
+    let hp = 92;
+    let maxHp = 92;
+    let lastAttackPattern = 0;
+    let currentPattern = 1;
+
+    // --- コマンド処理 ---
+    function handleCommand(cmd) {
+        if (gameState !== 'MENU') return;
+
+        if (cmd === 'ACT') {
+            showText(["＊ Flower", "＊ 分析 - Flower ATK 91377 DF 33333\n＊人間の子供。かつての戦争の生き残り。貴方を殺したがっています。", "＊ 会話 - 貴方はFlowerに話かけた\n＊ ...\n＊ ...しかし効果はなかった。むしろ、フルシカトされた。"], () => startDefensePhase(false));
+        } else if (cmd === 'FIGHT') {
+            showText(["＊ Flowerに 99999 のダメージ！", "Flower: 「...チッ。次はこれだ。」"], () => startDefensePhase(true));
+        } else if (cmd === 'ITEM') {
+            hp = maxHp;
+            updateUI();
+            showText(["＊ パイを食べた。HPが全回復した。", "Flower: 「...無駄なことを。さっきのをもう一度食らえ。」"], () => startDefensePhase(false));
+        } else {
+            showText(["＊ 見逃す隙がない。"], () => gameState = 'MENU');
+        }
+    }
+
+    function showText(messages, callback) {
+        gameState = 'DIALOG';
+        let idx = 0;
+        const nextMsg = () => {
+            if (idx < messages.length) {
+                textDisplay.innerText = messages[idx++];
+            } else {
+                battleBox.onclick = null;
+                callback();
+            }
+        };
+        battleBox.onclick = nextMsg;
+        nextMsg();
+    }
+
+    // --- 防御フェーズ（弾幕） ---
+    function startDefensePhase(isNewAttack) {
+        gameState = 'DEFEND';
+        textDisplay.innerText = "";
+        soul.style.display = 'block';
+        soul.style.left = '50%';
+        soul.style.top = '50%';
+
+        if (isNewAttack) {
+            currentPattern = Math.min(35, currentPattern + 1);
+            lastAttackPattern = currentPattern;
+        }
+
+        spawnBarrage(lastAttackPattern);
+
+        setTimeout(() => {
+            endDefensePhase();
+        }, 6000); 
+    }
+
+    function endDefensePhase() {
+        gameState = 'MENU';
+        soul.style.display = 'none';
+        textDisplay.innerText = "＊ Flowerは冷ややかな目でこちらを見ている。";
+        // 弾幕クリア
+        document.querySelectorAll('.knife, .blaster').forEach(el => el.remove());
+    }
+
+    // --- 弾幕生成ロジック ---
+    function spawnBarrage(patternId) {
+        const interval = setInterval(() => {
+            if (gameState !== 'DEFEND') { clearInterval(interval); return; }
+
+            // 基本のナイフ生成
+            const isRed = Math.random() < 0.1; // 10%で即死ナイフ
+            createKnife(isRed);
+
+            // ターンが進むとブラスターも追加
+            if (patternId > 5 && Math.random() < 0.05) {
+                createBlaster();
+            }
+        }, 300 - (patternId * 5)); // ターンが進むほど速くなる
+    }
+
+    function createKnife(isRed) {
+        const knife = document.createElement('div');
+        knife.className = isRed ? 'knife red' : 'knife';
+        battleBox.appendChild(knife);
+
+        let posX = battleBox.clientWidth;
+        let posY = Math.random() * (battleBox.clientHeight - 10);
+        knife.style.left = posX + 'px';
+        knife.style.top = posY + 'px';
+
+        const move = setInterval(() => {
+            posX -= 5;
+            knife.style.left = posX + 'px';
+            
+            // 当たり判定
+            if (checkCollision(soul, knife)) {
+                if (isRed) gameOver();
+                else takeDamage(10);
+                knife.remove();
+                clearInterval(move);
+            }
+
+            if (posX < -40) {
+                knife.remove();
+                clearInterval(move);
+            }
+        }, 20);
+    }
+
+    function createBlaster() {
+        const b = document.createElement('div');
+        b.className = 'blaster';
+        b.style.width = '100%';
+        b.style.height = '40px';
+        b.style.top = Math.random() * 80 + '%';
+        b.style.left = '0';
+        battleBox.appendChild(b);
+
+        // 予兆
+        setTimeout(() => { b.style.opacity = '0.3'; b.style.background = 'red'; }, 500);
+        // 発射
+        setTimeout(() => { 
+            b.style.opacity = '1'; b.style.background = 'white'; 
+            if (checkCollision(soul, b)) takeDamage(20);
+        }, 1000);
+        setTimeout(() => b.remove(), 1300);
+    }
+
+    // --- システム系 ---
+    function checkCollision(a, b) {
+        const ra = a.getBoundingClientRect();
+        const rb = b.getBoundingClientRect();
+        return !(ra.right < rb.left || ra.left > rb.right || ra.bottom < rb.top || ra.top > rb.bottom);
+    }
+
+    function takeDamage(amt) {
+        hp = Math.max(0, hp - amt);
+        updateUI();
+        if (hp <= 0) gameOver();
+    }
+
+    function updateUI() {
+        hpText.innerText = `HP ${hp}/${maxHp}`;
+        hpFill.style.width = (hp / maxHp * 100) + '%';
+    }
+
+    function gameOver() {
+        document.getElementById('game-over').style.display = 'flex';
+        gameState = 'GAMEOVER';
+    }
+
+    // スマホ操作（タッチ移動）
+    battleBox.addEventListener('touchmove', (e) => {
+        if (gameState !== 'DEFEND') return;
+        e.preventDefault();
+        const touch = e.touches[0];
+        const rect = battleBox.getBoundingClientRect();
+        let x = touch.clientX - rect.left - 8;
+        let y = touch.clientY - rect.top - 8;
+        
+        // 枠内に制限
+        x = Math.max(0, Math.min(x, rect.width - 16));
+        y = Math.max(0, Math.min(y, rect.height - 16));
+
+        soul.style.left = x + 'px';
+        soul.style.top = y + 'px';
+    });
+
+</script>
+</body>
+</html>
